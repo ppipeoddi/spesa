@@ -6,6 +6,14 @@ export const REPARTI = ['Ortofrutta','Macelleria','Pescheria','Salumi e formaggi
 // i negozi sempre in vista; gli altri si aggiungono dall'app
 export const NEGOZI = ['Conad','Despar','Lidl','Eurospin','Altro'];
 
+// pagine ufficiali dei volantini, controllate il 30/11/2026. Dall'app si può salvare quella del proprio punto vendita.
+export const VOLANTINI = {
+  Conad: 'https://www.conad.it/ricerca-negozi',
+  Despar: 'https://www.despar.com/volantini',   // Despar Centro Sud
+  Lidl: 'https://www.lidl.it/c/volantino-lidl/s10018048',
+  Eurospin: 'https://www.eurospin.com/it-it/volantino/',
+};
+
 export const QUANTITA = {
   banco: ['100 g','200 g','300 g','500 g'],
   peso: ['0,5 kg','1 kg','2 kg','a pezzi'],

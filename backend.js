@@ -26,6 +26,11 @@ export function creaBackend(sb, utente) {
         const { error, status } = await sb.from(tabella).upsert(op.riga, { onConflict: 'id', ignoreDuplicates: true });
         return error ? classifica(error, status) : { esito: 'ok' };
       }
+      if (op.tipo === 'volantino=') {
+        // una sola riga per supermercato: l'ultima modifica arrivata vince
+        const { error, status } = await sb.from('volantini').upsert(op.riga, { onConflict: 'nucleo_id,negozio' });
+        return error ? classifica(error, status) : { esito: 'ok' };
+      }
       const diNegozio = op.tipo === 'negozio~';
       let q = sb.from(diNegozio ? 'negozi' : 'voci_lista').update(op.patch).eq('id', diNegozio ? op.negozioId : op.voceId);
       if (op.soloSePreso) q = q.eq('preso', true);
@@ -42,6 +47,7 @@ export function creaBackend(sb, utente) {
         sb.from('voci_lista').select('*').eq('rimosso', false).is('archiviato_il', null).order('creato_il'),
         sb.from('prodotti').select('id,nucleo_id,nome,reparto,tipo'),
         sb.from('negozi').select('id,nucleo_id,nome,rimosso').eq('rimosso', false).order('creato_il'),
+        sb.from('volantini').select('nucleo_id,negozio,url'),
       ]);
       for (const r of risposte) {
         if (r.error) {
@@ -50,13 +56,14 @@ export function creaBackend(sb, utente) {
           throw e;
         }
       }
-      const [membri, voci, prodotti, negozi] = risposte.map((r) => r.data);
+      const [membri, voci, prodotti, negozi, volantini] = risposte.map((r) => r.data);
       const mio = membri.find((m) => m.user_id === utente);
       return {
         nucleo: mio ? { id: mio.nucleo_id, membri: Object.fromEntries(membri.map((m) => [m.user_id, m.nome])) } : null,
         voci,
         prodotti,
         negozi,
+        volantini,
       };
     },
   };

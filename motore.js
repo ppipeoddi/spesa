@@ -19,7 +19,7 @@ const attiva = (v) => !v.rimosso && !v.archiviato_il;
 
 export function creaMotore({ storage, utente, backend, suCambio, nuovoId }) {
   const chiave = 'spesa-dati-' + utente;
-  const vuoto = () => ({ nucleo: null, voci: [], prodotti: [], negozi: [], coda: [], scartate: [], ultimoNegozio: {} });
+  const vuoto = () => ({ nucleo: null, voci: [], prodotti: [], negozi: [], volantini: [], coda: [], scartate: [], ultimoNegozio: {} });
   let dati = vuoto();
   try {
     const salvato = storage.getItem(chiave);
@@ -42,8 +42,10 @@ export function creaMotore({ storage, utente, backend, suCambio, nuovoId }) {
     const voci = new Map(dati.voci.map((v) => [v.id, v]));
     const prodotti = new Map(dati.prodotti.map((p) => [p.id, p]));
     const negozi = new Map(dati.negozi.map((n) => [n.id, n]));
+    const volantini = new Map(dati.volantini.map((x) => [x.negozio, x]));
     for (const op of dati.coda) {
-      if (op.tipo === 'prodotto+') prodotti.set(op.riga.id, op.riga);
+      if (op.tipo === 'volantino=') volantini.set(op.riga.negozio, op.riga);
+      else if (op.tipo === 'prodotto+') prodotti.set(op.riga.id, op.riga);
       else if (op.tipo === 'negozio+') { if (!negozi.has(op.riga.id)) negozi.set(op.riga.id, op.riga); }
       else if (op.tipo === 'negozio~') { const n = negozi.get(op.negozioId); if (n) negozi.set(n.id, { ...n, ...op.patch }); }
       else applica(voci, op, utente);
@@ -54,6 +56,7 @@ export function creaMotore({ storage, utente, backend, suCambio, nuovoId }) {
         .sort((a, b) => Date.parse(a.creato_il) - Date.parse(b.creato_il) || a.id.localeCompare(b.id)),
       prodotti: [...prodotti.values()],
       negozi: [...negozi.values()].filter((n) => !n.rimosso),
+      volantini: Object.fromEntries([...volantini.values()].filter((x) => x.url).map((x) => [x.negozio, x.url])),
       daInviare: dati.coda.length,
       scartate: dati.scartate,
       ultimoNegozio: dati.ultimoNegozio,
@@ -76,6 +79,10 @@ export function creaMotore({ storage, utente, backend, suCambio, nuovoId }) {
   }
 
   function confermata(op, riga) {
+    if (op.tipo === 'volantino=') {
+      dati.volantini = dati.volantini.filter((x) => x.negozio !== op.riga.negozio).concat(op.riga);
+      return;
+    }
     if (op.tipo === 'prodotto+') {
       if (!dati.prodotti.some((p) => p.id === op.riga.id)) dati.prodotti = dati.prodotti.concat(op.riga);
       return;
@@ -123,6 +130,7 @@ export function creaMotore({ storage, utente, backend, suCambio, nuovoId }) {
     dati.voci = scaricato.voci;
     dati.prodotti = scaricato.prodotti;
     dati.negozi = scaricato.negozi || [];
+    dati.volantini = scaricato.volantini || [];
     salva();
     if (blocco) return imposta('errore', blocco.motivo);
     imposta('ok');

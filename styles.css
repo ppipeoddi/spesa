@@ -74,3 +74,22 @@ footer { padding-bottom: env(safe-area-inset-bottom); }
 .nuovo-negozio .ricerca { margin: 0; }
 .nuovo-negozio .ricerca .secondario { padding: 0 16px; }
 .aggiunto { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
+
+nav { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; margin: 0 20px 8px; padding: 5px; background: #e2e8e3; border-radius: 18px; }
+nav button { min-height: 46px; border: 0; border-radius: 14px; background: transparent; font-weight: 700; font-size: 14px; color: #526057; }
+nav button[aria-current='page'] { background: #fff; color: #0d4f30; font-weight: 800; box-shadow: 0 1px 3px rgba(15,25,19,.14); }
+
+#pagina-negozi { padding-top: 4px; }
+.scheda-negozio { background: #fff; border-radius: 18px; padding: 14px 14px 6px; margin-bottom: 10px; }
+.scheda-negozio .intestazione { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.scheda-negozio h2 { margin: 0; font-size: 19px; font-weight: 800; overflow-wrap: anywhere; min-width: 0; }
+.quanti { font-size: 13px; font-weight: 600; color: #526057; flex-shrink: 0; }
+.azioni { display: flex; gap: 8px; }
+.bottone { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 14px; font-weight: 800; font-size: 14px; text-decoration: none; padding: 0 10px; }
+.bottone.contorno { border: 2px solid #146c43; color: #0d4f30; background: #fff; }
+.bottone.pieno { border: 0; background: #146c43; color: #fff; }
+.cambia { display: block; width: 100%; min-height: 44px; border: 0; background: transparent; padding: 4px 2px; font-size: 12px; font-weight: 700; color: #526057; text-decoration: underline; text-underline-offset: 3px; }
+.scheda-negozio > .azioni:last-child { padding-bottom: 8px; }
+#pagina-negozi .da-decidere { margin: 0 0 10px; background: #e4f1e9; border-color: #e4f1e9; }
+#corpo-foglio > .bottone { flex: 0 0 auto; }
+#corpo-foglio label input { font-weight: 500; }

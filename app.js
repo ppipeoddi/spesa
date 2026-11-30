@@ -1,5 +1,5 @@
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { REPARTI, NEGOZI, QUANTITA, CATALOGO } from './catalogo.js';
+import { REPARTI, NEGOZI, QUANTITA, CATALOGO, VOLANTINI } from './catalogo.js';
 import { creaMotore } from './motore.js';
 import { creaBackend } from './backend.js';
 
@@ -36,6 +36,7 @@ let utente = null;          // { id, email }
 let canale = null;
 let canaleNucleo = null;
 let filtro = leggi('spesa-filtro') || 'Tutti';
+let pagina = 'lista';       // 'lista' o 'negozi'; all'apertura si parte sempre dalla lista
 let repartoScelto = 'Salumi e formaggi';
 let foglio = null;          // pannello aperto in basso
 
@@ -81,6 +82,7 @@ function esci() {
   if (motore) motore.ferma();
   if (canale) sb.removeChannel(canale);
   motore = null; utente = null; canale = null; canaleNucleo = null;
+  pagina = 'lista';
   chiudiFoglio();
 }
 
@@ -100,6 +102,7 @@ function collegaTempoReale(nucleo) {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'voci_lista', filter: 'nucleo_id=eq.' + nucleo }, aggiorna)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'prodotti', filter: 'nucleo_id=eq.' + nucleo }, aggiorna)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'negozi', filter: 'nucleo_id=eq.' + nucleo }, aggiorna)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'volantini', filter: 'nucleo_id=eq.' + nucleo }, aggiorna)
     .subscribe((s) => { if (s === 'SUBSCRIBED') aggiorna(); });
 }
 
@@ -129,17 +132,18 @@ function mostraSchermata() {
   if (v.stato.fase !== 'invio') ultimaFase = v.stato.fase;
   bottone.textContent = testoStato({ ...v, stato: { ...v.stato, fase } });
   bottone.dataset.fase = v.scartate.length ? 'errore' : fase;
-  $('sottotitolo').textContent = filtro === 'Tutti' ? 'Tutti i supermercati' : filtro === FILTRO_APERTI ? 'Negozio ancora da decidere' : 'Spesa da ' + filtro;
+  disegnaTestata();
   const pronto = Boolean(v.nucleo);
   $('cerca').disabled = !pronto;
   $('apri-reparti').disabled = !pronto;
   // ridisegno solo se i dati cambiano: ricreare i pulsanti sotto il dito farebbe perdere il tocco
-  const impronta = JSON.stringify([utente.id, filtro, v.voci, v.prodotti, v.negozi, v.nucleo]);
+  const impronta = JSON.stringify([utente.id, filtro, v.voci, v.prodotti, v.negozi, v.volantini, v.nucleo]);
   if (impronta !== ultimaImpronta) {
     ultimaImpronta = impronta;
     disegnaFiltri(v);
     disegnaSuggerimenti(v);
     disegnaGruppi(v);
+    disegnaNegozi(v);
   }
   if (foglio && foglio.tipo === 'account') disegnaFoglio();
   if (v.nucleo && v.stato.fase === 'ok') collegaTempoReale(v.nucleo.id);
@@ -252,8 +256,118 @@ function disegnaGruppi(v) {
   }
   $('gruppi').replaceChildren(...gruppi);
   const presi = v.voci.filter(nelCarrelloVisibile);
-  $('barra-carrello').hidden = !presi.length;
+  $('barra-carrello').hidden = pagina !== 'lista' || !presi.length;
   $('togli-presi').textContent = `Togli i presi dalla lista · ${presi.length}`;
+}
+
+/* ---------- pagine e supermercati ---------- */
+
+function disegnaTestata() {
+  const negozi = pagina === 'negozi';
+  $('titolo-pagina').textContent = negozi ? 'Negozi' : 'La lista';
+  $('sottotitolo').textContent = negozi ? 'Dove andiamo?'
+    : filtro === 'Tutti' ? 'Tutti i supermercati' : filtro === FILTRO_APERTI ? 'Negozio ancora da decidere' : 'Spesa da ' + filtro;
+  $('pagina-lista').hidden = negozi;
+  $('pagina-negozi').hidden = !negozi;
+  for (const [id, nome] of [['nav-lista', 'lista'], ['nav-negozi', 'negozi']]) {
+    if (pagina === nome) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
+  }
+}
+
+function vaiA(nuova, nuovoFiltro) {
+  pagina = nuova;
+  if (nuovoFiltro) { filtro = nuovoFiltro; scrivi('spesa-filtro', filtro); $('cerca').value = ''; }
+  if (!motore) return;
+  ultimaImpronta = '';       // la barra del carrello dipende dalla pagina
+  mostraSchermata();
+  if (nuovoFiltro) {
+    $('pagina-lista').scrollTop = 0;
+    const scelto = $('filtri').querySelector('[aria-pressed="true"]');
+    if (scelto) scelto.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+}
+
+// solo indirizzi https: tutto il resto viene ignorato
+function indirizzoValido(testo) {
+  const pulito = String(testo || '').trim();
+  if (!pulito || /\s/.test(pulito) || pulito.length > 500) return '';
+  try {
+    const u = new URL(pulito);
+    return u.protocol === 'https:' && u.hostname.includes('.') && !u.username && !u.password && u.href.length <= 500 ? u.href : '';
+  } catch (_) { return ''; }
+}
+
+const linkVolantino = (v, nome) => indirizzoValido(v.volantini[semplice(nome)]) || VOLANTINI[nome] || '';
+
+const collegamento = (testo, url, etichetta) => h('a', { class: 'bottone contorno', href: url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': etichetta }, testo);
+
+function schedaNegozio(v, nome) {
+  const quanti = v.voci.filter((x) => !x.preso && x.negozio === nome).length;
+  const url = linkVolantino(v, nome);
+  const conVolantino = nome !== 'Altro';
+  const mio = Boolean(indirizzoValido(v.volantini[semplice(nome)]));
+  return h('article', { class: 'scheda-negozio', 'data-negozio': nome },
+    h('div', { class: 'intestazione' },
+      h('h2', {}, nome),
+      h('span', { class: 'quanti' }, `${quanti} da prendere`)),
+    h('div', { class: 'azioni' },
+      conVolantino && url && collegamento('Volantino ↗', url, 'Apri il volantino di ' + nome),
+      h('button', { class: 'bottone pieno', 'aria-label': 'Vedi la lista di ' + nome, onclick: () => vaiA('lista', nome) }, 'Vedi lista')),
+    conVolantino && h('button', { class: 'cambia', 'aria-label': (url ? 'Cambia il link di ' : 'Aggiungi il link di ') + nome, onclick: () => apriVolantino(nome) },
+      mio ? 'Link scelto da voi · cambia' : url ? 'Pagina generale · imposta il tuo punto vendita' : '+ Aggiungi il link del volantino'));
+}
+
+function disegnaNegozi(v) {
+  if (!v.nucleo) {
+    $('pagina-negozi').replaceChildren(h('p', { class: 'vuoto' }, 'Collego la lista… la prima volta serve la rete.'));
+    return;
+  }
+  const aperti = v.voci.filter((x) => !x.preso && !x.negozio).length;
+  $('pagina-negozi').replaceChildren(...[
+    aperti && h('button', { class: 'suggerimento da-decidere', onclick: () => vaiA('lista', FILTRO_APERTI) },
+      `${aperti === 1 ? '1 prodotto senza supermercato' : aperti + ' prodotti senza supermercato'} · guarda`),
+    ...elencoNegozi(v).map((n) => schedaNegozio(v, n)),
+  ].filter(Boolean));
+}
+
+function apriVolantino(nome) {
+  const v = motore.vista();
+  apriFoglio({ tipo: 'volantino', negozio: nome, testo: v.volantini[semplice(nome)] || '', errore: '' });
+}
+
+function salvaVolantino(url) {
+  const v = motore.vista();
+  if (salvaOps([{ tipo: 'volantino=', riga: { nucleo_id: v.nucleo.id, negozio: semplice(foglio.negozio), url } }])) chiudiFoglio();
+}
+
+function corpoVolantino() {
+  const nome = foglio.negozio;
+  const v = motore.vista();
+  const mio = v.volantini[semplice(nome)] || '';
+  const salvaLink = () => {
+    const url = indirizzoValido(foglio.testo);
+    if (!url) { foglio.errore = 'Serve un indirizzo completo che inizia con https://'; disegnaFoglio(); return; }
+    // se incollo la pagina predefinita, non serve salvare una copia
+    salvaVolantino(url === VOLANTINI[nome] ? '' : url);
+  };
+  return [
+    h('p', { class: 'nota' }, 'Apri il sito in Safari, scegli il tuo punto vendita, copia l’indirizzo della pagina e incollalo qui. Vale per entrambi.'),
+    linkVolantino(v, nome) && collegamento('Apri la pagina attuale ↗', linkVolantino(v, nome), 'Apri la pagina attuale'),
+    h('label', {}, 'Indirizzo del volantino',
+      h('input', {
+        id: 'url-volantino', type: 'url', inputmode: 'url', value: foglio.testo, placeholder: 'https://…', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+        oninput: (e) => {
+          foglio.testo = e.target.value;
+          foglio.errore = '';        // l'avviso vecchio sparisce senza ridisegnare il campo
+          const avvisoCampo = $('corpo-foglio').querySelector('.errore');
+          if (avvisoCampo) avvisoCampo.textContent = '';
+        },
+        onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); salvaLink(); } },
+      })),
+    foglio.errore && h('p', { class: 'errore', role: 'alert' }, foglio.errore),
+    principale('Salva link', salvaLink),
+    mio && secondario(VOLANTINI[nome] ? 'Torna alla pagina predefinita' : 'Rimuovi il link', () => salvaVolantino(''), 'pericolo'),
+  ];
 }
 
 function salvaOps(ops) {
@@ -461,8 +575,8 @@ function corpoAccount() {
 function disegnaFoglio() {
   if (!foglio) return;
   const scorrimento = $('foglio').scrollTop;
-  $('titolo-foglio').textContent = { prodotto: foglio.bozza && foglio.bozza.nome, reparti: 'Reparti', svuota: 'Togliere i presi?', account: 'Account e sincronizzazione', dove: 'Dove l’hai preso?' }[foglio.tipo];
-  const corpo = { prodotto: corpoProdotto, reparti: corpoReparti, svuota: corpoSvuota, account: corpoAccount, dove: corpoDove }[foglio.tipo]();
+  $('titolo-foglio').textContent = { prodotto: foglio.bozza && foglio.bozza.nome, reparti: 'Reparti', svuota: 'Togliere i presi?', account: 'Account e sincronizzazione', dove: 'Dove l’hai preso?', volantino: 'Volantino · ' + foglio.negozio }[foglio.tipo];
+  const corpo = { prodotto: corpoProdotto, reparti: corpoReparti, svuota: corpoSvuota, account: corpoAccount, dove: corpoDove, volantino: corpoVolantino }[foglio.tipo]();
   $('corpo-foglio').replaceChildren(...corpo.flat().filter(Boolean));
   $('foglio').scrollTop = scorrimento;
 }
@@ -476,6 +590,8 @@ $('togli-presi').addEventListener('click', () => {
   const ids = motore.vista().voci.filter(nelCarrelloVisibile).map((x) => x.id);
   if (ids.length) apriFoglio({ tipo: 'svuota', ids });
 });
+$('nav-lista').addEventListener('click', () => vaiA('lista'));
+$('nav-negozi').addEventListener('click', () => vaiA('negozi'));
 $('chiudi').addEventListener('click', chiudiFoglio);
 $('velo').addEventListener('click', (e) => { if (e.target === $('velo')) chiudiFoglio(); });
 $('avviso').addEventListener('click', () => { $('avviso').hidden = true; });

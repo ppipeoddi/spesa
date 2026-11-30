@@ -39,10 +39,10 @@
 
 <div id="vista-lista" hidden>
   <header>
-    <div><div id="sottotitolo"></div><h1>La lista</h1></div>
+    <div><div id="sottotitolo"></div><h1 id="titolo-pagina">La lista</h1></div>
     <button id="stato" aria-live="polite"></button>
   </header>
-  <div class="contenuto">
+  <div class="contenuto" id="pagina-lista">
     <div class="ricerca">
       <input id="cerca" aria-label="Aggiungi un prodotto" placeholder="Aggiungi un prodotto…" autocomplete="off" maxlength="80" enterkeyhint="search">
       <button id="apri-reparti">Reparti</button>
@@ -51,9 +51,14 @@
     <div id="suggerimenti"></div>
     <div id="gruppi"></div>
   </div>
+  <div class="contenuto" id="pagina-negozi" hidden></div>
   <footer>
     <button id="avviso" hidden></button>
     <div id="barra-carrello" hidden><button id="togli-presi" class="principale"></button></div>
+    <nav aria-label="Sezioni">
+      <button id="nav-lista" aria-current="page">Lista</button>
+      <button id="nav-negozi">Negozi</button>
+    </nav>
   </footer>
 </div>
 
