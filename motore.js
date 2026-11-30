@@ -19,7 +19,7 @@ const attiva = (v) => !v.rimosso && !v.archiviato_il;
 
 export function creaMotore({ storage, utente, backend, suCambio, nuovoId }) {
   const chiave = 'spesa-dati-' + utente;
-  const vuoto = () => ({ nucleo: null, voci: [], prodotti: [], coda: [], scartate: [], ultimoNegozio: {} });
+  const vuoto = () => ({ nucleo: null, voci: [], prodotti: [], negozi: [], coda: [], scartate: [], ultimoNegozio: {} });
   let dati = vuoto();
   try {
     const salvato = storage.getItem(chiave);
@@ -41,8 +41,11 @@ export function creaMotore({ storage, utente, backend, suCambio, nuovoId }) {
   function vista() {
     const voci = new Map(dati.voci.map((v) => [v.id, v]));
     const prodotti = new Map(dati.prodotti.map((p) => [p.id, p]));
+    const negozi = new Map(dati.negozi.map((n) => [n.id, n]));
     for (const op of dati.coda) {
       if (op.tipo === 'prodotto+') prodotti.set(op.riga.id, op.riga);
+      else if (op.tipo === 'negozio+') { if (!negozi.has(op.riga.id)) negozi.set(op.riga.id, op.riga); }
+      else if (op.tipo === 'negozio~') { const n = negozi.get(op.negozioId); if (n) negozi.set(n.id, { ...n, ...op.patch }); }
       else applica(voci, op, utente);
     }
     return {
@@ -50,6 +53,7 @@ export function creaMotore({ storage, utente, backend, suCambio, nuovoId }) {
       voci: [...voci.values()].filter(attiva)
         .sort((a, b) => Date.parse(a.creato_il) - Date.parse(b.creato_il) || a.id.localeCompare(b.id)),
       prodotti: [...prodotti.values()],
+      negozi: [...negozi.values()].filter((n) => !n.rimosso),
       daInviare: dati.coda.length,
       scartate: dati.scartate,
       ultimoNegozio: dati.ultimoNegozio,
@@ -74,6 +78,14 @@ export function creaMotore({ storage, utente, backend, suCambio, nuovoId }) {
   function confermata(op, riga) {
     if (op.tipo === 'prodotto+') {
       if (!dati.prodotti.some((p) => p.id === op.riga.id)) dati.prodotti = dati.prodotti.concat(op.riga);
+      return;
+    }
+    if (op.tipo === 'negozio+') {
+      if (!dati.negozi.some((n) => n.id === op.riga.id)) dati.negozi = dati.negozi.concat(op.riga);
+      return;
+    }
+    if (op.tipo === 'negozio~') {
+      dati.negozi = dati.negozi.map((n) => (n.id === op.negozioId ? { ...n, ...op.patch } : n)).filter((n) => !n.rimosso);
       return;
     }
     const voci = new Map(dati.voci.map((v) => [v.id, v]));
@@ -110,6 +122,7 @@ export function creaMotore({ storage, utente, backend, suCambio, nuovoId }) {
     dati.nucleo = scaricato.nucleo;
     dati.voci = scaricato.voci;
     dati.prodotti = scaricato.prodotti;
+    dati.negozi = scaricato.negozi || [];
     salva();
     if (blocco) return imposta('errore', blocco.motivo);
     imposta('ok');

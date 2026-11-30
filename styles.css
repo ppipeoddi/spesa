@@ -70,3 +70,7 @@ footer { padding-bottom: env(safe-area-inset-bottom); }
 .nota { margin: 0; font-size: 14px; color: #526057; overflow-wrap: anywhere; line-height: 1.5; }
 .errore { margin: 0; font-size: 13px; color: #9b2c1f; }
 .errore:empty { display: none; }
+.nuovo-negozio { display: flex; flex-direction: column; gap: 8px; }
+.nuovo-negozio .ricerca { margin: 0; }
+.nuovo-negozio .ricerca .secondario { padding: 0 16px; }
+.aggiunto { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }

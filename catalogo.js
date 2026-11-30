@@ -3,6 +3,7 @@
 export const REPARTI = ['Ortofrutta','Macelleria','Pescheria','Salumi e formaggi','Latticini e uova',
   'Pane e forno','Dispensa','Colazione e dolci','Surgelati','Bevande','Cura persona','Casa e pulizia','Generici'];
 
+// i negozi sempre in vista; gli altri si aggiungono dall'app
 export const NEGOZI = ['Conad','Despar','Lidl','Eurospin','Altro'];
 
 export const QUANTITA = {

@@ -25,6 +25,8 @@ function nuovoId() {
   return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
 }
 
+const DA_DECIDERE = 'Da decidere';           // nel database è la stringa vuota
+const FILTRO_APERTI = '?';
 const semplice = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 const mostra = (nome) => ['vista-config', 'vista-login', 'vista-nucleo', 'vista-lista'].forEach((v) => { $(v).hidden = v !== nome; });
 
@@ -97,6 +99,7 @@ function collegaTempoReale(nucleo) {
   canale = sb.channel('spesa-' + nuovoId())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'voci_lista', filter: 'nucleo_id=eq.' + nucleo }, aggiorna)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'prodotti', filter: 'nucleo_id=eq.' + nucleo }, aggiorna)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'negozi', filter: 'nucleo_id=eq.' + nucleo }, aggiorna)
     .subscribe((s) => { if (s === 'SUBSCRIBED') aggiorna(); });
 }
 
@@ -118,18 +121,20 @@ function mostraSchermata() {
   if (!motore) return;
   const v = motore.vista();
   if (v.stato.fase === 'senza-nucleo') { mostra('vista-nucleo'); return; }
+  // un filtro su un negozio che non esiste più (rimosso e senza prodotti) torna a "Tutti"
+  if (v.nucleo && v.stato.fase === 'ok' && ![ 'Tutti', FILTRO_APERTI, ...elencoNegozi(v)].includes(filtro)) filtro = 'Tutti';
   mostra('vista-lista');
   const bottone = $('stato');
   const fase = v.stato.fase === 'invio' && !v.daInviare && ultimaFase ? ultimaFase : v.stato.fase;
   if (v.stato.fase !== 'invio') ultimaFase = v.stato.fase;
   bottone.textContent = testoStato({ ...v, stato: { ...v.stato, fase } });
   bottone.dataset.fase = v.scartate.length ? 'errore' : fase;
-  $('sottotitolo').textContent = filtro === 'Tutti' ? 'Tutti i supermercati' : 'Spesa da ' + filtro;
+  $('sottotitolo').textContent = filtro === 'Tutti' ? 'Tutti i supermercati' : filtro === FILTRO_APERTI ? 'Negozio ancora da decidere' : 'Spesa da ' + filtro;
   const pronto = Boolean(v.nucleo);
   $('cerca').disabled = !pronto;
   $('apri-reparti').disabled = !pronto;
   // ridisegno solo se i dati cambiano: ricreare i pulsanti sotto il dito farebbe perdere il tocco
-  const impronta = JSON.stringify([utente.id, filtro, v.voci, v.prodotti, v.nucleo]);
+  const impronta = JSON.stringify([utente.id, filtro, v.voci, v.prodotti, v.negozi, v.nucleo]);
   if (impronta !== ultimaImpronta) {
     ultimaImpronta = impronta;
     disegnaFiltri(v);
@@ -142,11 +147,29 @@ function mostraSchermata() {
 
 function disegnaFiltri(v) {
   const scorrimento = $('filtri').scrollLeft;
-  $('filtri').replaceChildren(...['Tutti', ...NEGOZI].map((n) => h('button', {
-    class: 'chip', 'aria-pressed': String(filtro === n),
-    onclick: () => { filtro = n; scrivi('spesa-filtro', n); mostraSchermata(); },
-  }, `${n} ${v.voci.filter((x) => !x.preso && (n === 'Tutti' || x.negozio === n)).length}`)));
+  // i soliti negozi restano sempre; quelli aggiunti compaiono solo quando hanno prodotti
+  const visibili = elencoNegozi(v).filter((n) => NEGOZI.includes(n) || filtro === n || v.voci.some((x) => x.negozio === n));
+  const aperti = v.voci.some((x) => !x.negozio) || filtro === FILTRO_APERTI ? [FILTRO_APERTI] : [];
+  $('filtri').replaceChildren(...['Tutti', ...aperti, ...visibili].map((n) => {
+    const quanti = v.voci.filter((x) => !x.preso && (n === 'Tutti' || x.negozio === (n === FILTRO_APERTI ? '' : n))).length;
+    return h('button', {
+      class: 'chip', 'aria-pressed': String(filtro === n),
+      onclick: () => { filtro = n; scrivi('spesa-filtro', n); mostraSchermata(); },
+    }, `${n === FILTRO_APERTI ? DA_DECIDERE : n} ${quanti}`);
+  }));
   $('filtri').scrollLeft = scorrimento;
+}
+
+const nelCarrelloVisibile = (x) => x.preso && (filtro === 'Tutti' || x.negozio === (filtro === FILTRO_APERTI ? '' : filtro));
+
+// soliti + aggiunti + eventuali negozi rimossi che hanno ancora prodotti + Altro in fondo
+function elencoNegozi(v) {
+  const visti = new Set(NEGOZI.map(semplice));
+  const extra = [];
+  for (const nome of [...v.negozi.map((n) => n.nome), ...v.voci.map((x) => x.negozio)]) {
+    if (nome && !visti.has(semplice(nome))) { visti.add(semplice(nome)); extra.push(nome); }
+  }
+  return [...NEGOZI.filter((n) => n !== 'Altro'), ...extra, 'Altro'];
 }
 
 function catalogoCompleto(v) {
@@ -185,31 +208,50 @@ function riga(x, v) {
     h('button', {
       class: 'spunta', 'aria-pressed': String(x.preso),
       'aria-label': (x.preso ? 'Rimetti in lista ' : 'Segna come preso ') + x.nome,
-      onclick: () => salvaOps([{ tipo: 'voce~', voceId: x.id, patch: { preso: !x.preso, preso_il: x.preso ? null : new Date().toISOString() } }]),
+      onclick: () => tocca(x),
     }, h('span', {}, x.preso ? '✓' : '')),
     h('button', { class: 'testo', onclick: () => apriModifica(x) },
       h('span', { class: 'nome' }, x.nome),
       h('span', { class: 'dettaglio' }, dettaglio(x, v))));
 }
 
+function segna(x, preso, negozio) {
+  const patch = { preso, preso_il: preso ? new Date().toISOString() : null };
+  if (preso && negozio) Object.assign(patch, { negozio, assegnato_con_spunta: true });
+  // tolta la spunta, un negozio assegnato spuntando torna "da decidere"
+  if (!preso && x.assegnato_con_spunta) Object.assign(patch, { negozio: '', assegnato_con_spunta: false });
+  return salvaOps([{ tipo: 'voce~', voceId: x.id, patch }]);
+}
+
+function tocca(x) {
+  if (x.preso || x.negozio) { segna(x, !x.preso); return; }
+  if (filtro !== 'Tutti' && filtro !== FILTRO_APERTI) { segna(x, true, filtro); return; }
+  apriFoglio({ tipo: 'dove', voce: { ...x } });
+}
+
 function disegnaGruppi(v) {
   const tutti = filtro === 'Tutti';
-  const negozi = tutti ? NEGOZI : [filtro];
+  const soloAperti = filtro === FILTRO_APERTI;
+  const negozi = tutti ? elencoNegozi(v) : soloAperti ? [] : [filtro];
   const repartoDi = (x) => (REPARTI.includes(x.reparto) ? x.reparto : 'Generici');
   const gruppi = [];
   const gruppo = (titolo, voci) => {
     if (voci.length) gruppi.push(h('section', {}, h('h2', {}, titolo), h('div', { class: 'carta' }, voci.map((x) => riga(x, v)))));
   };
-  negozi.forEach((n) => REPARTI.forEach((r) => gruppo(tutti ? `${n} · ${r}` : r,
-    v.voci.filter((x) => !x.preso && x.negozio === n && repartoDi(x) === r))));
+  const daPrendere = (n, r) => v.voci.filter((x) => !x.preso && x.negozio === n && repartoDi(x) === r);
+  if (tutti || soloAperti) REPARTI.forEach((r) => gruppo(tutti ? `${DA_DECIDERE} · ${r}` : r, daPrendere('', r)));
+  negozi.forEach((n) => REPARTI.forEach((r) => gruppo(tutti ? `${n} · ${r}` : r, daPrendere(n, r))));
+  // dentro un supermercato mostro anche ciò che non ha ancora un negozio: potresti prenderlo lì
+  if (!tutti && !soloAperti) gruppo(`${DA_DECIDERE} · puoi prenderli anche qui`, REPARTI.flatMap((r) => daPrendere('', r)));
   negozi.forEach((n) => gruppo(tutti ? 'Nel carrello · ' + n : 'Nel carrello', v.voci.filter((x) => x.preso && x.negozio === n)));
+  if (tutti || soloAperti) gruppo('Nel carrello · negozio non indicato', v.voci.filter((x) => x.preso && !x.negozio));
   if (!gruppi.length) {
     const vuoto = !v.nucleo ? 'Collego la lista… la prima volta serve la rete.'
-      : tutti ? 'La lista è vuota. Aggiungi un prodotto.' : `Nessun prodotto per ${filtro}.`;
+      : tutti ? 'La lista è vuota. Aggiungi un prodotto.' : soloAperti ? 'Nessun prodotto da decidere.' : `Nessun prodotto per ${filtro}.`;
     gruppi.push(h('p', { class: 'vuoto' }, vuoto));
   }
   $('gruppi').replaceChildren(...gruppi);
-  const presi = v.voci.filter((x) => x.preso && (tutti || x.negozio === filtro));
+  const presi = v.voci.filter(nelCarrelloVisibile);
   $('barra-carrello').hidden = !presi.length;
   $('togli-presi').textContent = `Togli i presi dalla lista · ${presi.length}`;
 }
@@ -233,7 +275,8 @@ function chiudiFoglio() { foglio = null; $('velo').hidden = true; $('corpo-fogli
 
 function apriProdotto(p) {
   const v = motore.vista();
-  const negozio = filtro !== 'Tutti' ? filtro : (v.ultimoNegozio[p.nome] || '');
+  const ricordato = v.ultimoNegozio[p.nome] || '';
+  const negozio = filtro === FILTRO_APERTI ? '' : filtro !== 'Tutti' ? filtro : elencoNegozi(v).includes(ricordato) ? ricordato : '';
   $('cerca').value = '';
   disegnaSuggerimenti(v);
   const esistente = v.voci.find((x) => !x.preso && x.negozio === negozio && semplice(x.nome) === semplice(p.nome));
@@ -250,7 +293,6 @@ function apriModifica(x) {
 
 function salvaProdotto() {
   const { bozza: b, originale: o, prodotto: p } = foglio;
-  if (!b.negozio) { foglio.errore = 'Scegli il supermercato.'; disegnaFoglio(); return; }
   const v = motore.vista();
   const id = o ? o.id : nuovoId();
   const ops = [];
@@ -259,10 +301,12 @@ function salvaProdotto() {
     v.voci.filter((x) => x.id !== id && !x.preso && x.negozio === b.negozio && semplice(x.nome) === semplice(b.nome))
       .forEach((x) => ops.push({ tipo: 'voce~', voceId: x.id, patch: { rimosso: true } }));
   }
-  const campi = { negozio: b.negozio, quantita: b.quantita, conteggio: b.conteggio, marca: b.marca.trim(), nota: b.nota.trim() };
+  // se il negozio è scelto a mano, togliendo la spunta non deve sparire
+  const assegnato = o && o.negozio === b.negozio ? Boolean(o.assegnato_con_spunta) : false;
+  const campi = { negozio: b.negozio, assegnato_con_spunta: assegnato, quantita: b.quantita, conteggio: b.conteggio, marca: b.marca.trim(), nota: b.nota.trim() };
   if (o) {
     // invio solo i campi cambiati, così non sovrascrivo il resto
-    const patch = Object.fromEntries(Object.entries(campi).filter(([k, val]) => o[k] !== val));
+    const patch = Object.fromEntries(Object.entries(campi).filter(([k, val]) => (k === 'assegnato_con_spunta' ? Boolean(o[k]) : o[k]) !== val));
     if (Object.keys(patch).length) ops.push({ tipo: 'voce~', voceId: id, patch });
   } else {
     ops.push({ tipo: 'voce+', riga: {
@@ -282,6 +326,59 @@ const chip = (etichetta, premuto, azione) => h('button', { class: 'chip', 'aria-
 const principale = (etichetta, azione) => h('button', { class: 'principale', onclick: azione }, etichetta);
 const secondario = (etichetta, azione, classe = '') => h('button', { class: 'secondario ' + classe, onclick: azione }, etichetta);
 
+// pulsanti dei negozi + aggiunta di un negozio nuovo
+function sceltaNegozio(scelto, scegli, conDaDecidere) {
+  const v = motore.vista();
+  const aggiunti = v.negozi.filter((n, i) => v.negozi.findIndex((m) => semplice(m.nome) === semplice(n.nome)) === i);
+  const aggiungi = () => {
+    const nome = (foglio.testoNegozio || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+    if (!nome) return;
+    const esiste = elencoNegozi(v).find((n) => semplice(n) === semplice(nome));
+    const giaAggiunto = v.negozi.some((n) => semplice(n.nome) === semplice(nome));
+    const riservato = [semplice('Tutti'), semplice(DA_DECIDERE), FILTRO_APERTI].includes(semplice(nome));
+    if (riservato) { foglio.errore = 'Questo nome è riservato.'; disegnaFoglio(); return; }
+    if (!giaAggiunto && !NEGOZI.some((n) => semplice(n) === semplice(nome))
+      && !salvaOps([{ tipo: 'negozio+', riga: { id: nuovoId(), nucleo_id: v.nucleo.id, nome: esiste || nome } }])) return;
+    Object.assign(foglio, { nuovoNegozio: false, testoNegozio: '', errore: '' });
+    scegli(esiste || nome);
+  };
+  return [
+    h('div', { class: 'chips negozi' },
+      conDaDecidere && chip(DA_DECIDERE, !scelto, () => scegli('')),
+      elencoNegozi(v).map((n) => chip(n, scelto === n, () => scegli(n))),
+      chip('+ Nuovo', Boolean(foglio.nuovoNegozio), () => { foglio.nuovoNegozio = !foglio.nuovoNegozio; disegnaFoglio(); })),
+    foglio.nuovoNegozio && h('div', { class: 'nuovo-negozio' },
+      h('div', { class: 'ricerca' },
+        h('input', {
+          id: 'nome-negozio', 'aria-label': 'Nome del nuovo negozio', placeholder: 'Nome del negozio', maxlength: 30, autocomplete: 'off',
+          value: foglio.testoNegozio || '', oninput: (e) => { foglio.testoNegozio = e.target.value; },
+          onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); aggiungi(); } },
+        }),
+        h('button', { class: 'secondario', onclick: aggiungi }, 'Aggiungi')),
+      aggiunti.length && h('p', { class: 'nota' }, 'Negozi aggiunti da voi:'),
+      aggiunti.map((n) => h('div', { class: 'aggiunto' }, h('span', {}, n.nome),
+        h('button', {
+          class: 'secondario pericolo', 'aria-label': 'Rimuovi ' + n.nome,
+          onclick: () => {
+            const ops = motore.vista().negozi.filter((m) => semplice(m.nome) === semplice(n.nome))
+              .map((m) => ({ tipo: 'negozio~', negozioId: m.id, patch: { rimosso: true } }));
+            if (salvaOps(ops)) disegnaFoglio();
+          },
+        }, 'Rimuovi'))),
+      aggiunti.length && h('p', { class: 'nota' }, 'Rimuovendo un negozio, i suoi prodotti restano in lista.')),
+  ].flat().filter(Boolean);
+}
+
+function corpoDove() {
+  const x = foglio.voce;
+  return [
+    h('p', { class: 'nota' }, `${x.nome}: tocca il negozio e viene segnato come preso.`),
+    ...sceltaNegozio(null, (n) => { if (segna(x, true, n)) chiudiFoglio(); }, false),
+    foglio.errore && h('p', { class: 'errore', role: 'alert' }, foglio.errore),
+    secondario('Spunta senza indicare il negozio', () => { if (segna(x, true)) chiudiFoglio(); }),
+  ];
+}
+
 function corpoProdotto() {
   const b = foglio.bozza;
   const cambia = (o) => { Object.assign(b, o); foglio.errore = ''; disegnaFoglio(); };
@@ -290,7 +387,7 @@ function corpoProdotto() {
     h('input', { value: b[chiave], placeholder: segnaposto, maxlength: massimo, autocomplete: 'off', oninput: (e) => { b[chiave] = e.target.value; } }));
   return [
     h('div', { class: 'etichetta' }, 'Dove lo compriamo?'),
-    h('div', { class: 'chips' }, NEGOZI.map((n) => chip(n, b.negozio === n, () => cambia({ negozio: n })))),
+    ...sceltaNegozio(b.negozio, (n) => cambia({ negozio: n }), true),
     h('div', { class: 'etichetta' }, etichetta),
     h('div', { class: 'chips' }, QUANTITA[b.tipo].map((q) => chip(q, b.quantita === q, () => cambia({ quantita: q })))),
     conPezzi(b.tipo, b.quantita) && h('div', { class: 'contatore' },
@@ -364,8 +461,8 @@ function corpoAccount() {
 function disegnaFoglio() {
   if (!foglio) return;
   const scorrimento = $('foglio').scrollTop;
-  $('titolo-foglio').textContent = { prodotto: foglio.bozza && foglio.bozza.nome, reparti: 'Reparti', svuota: 'Togliere i presi?', account: 'Account e sincronizzazione' }[foglio.tipo];
-  const corpo = { prodotto: corpoProdotto, reparti: corpoReparti, svuota: corpoSvuota, account: corpoAccount }[foglio.tipo]();
+  $('titolo-foglio').textContent = { prodotto: foglio.bozza && foglio.bozza.nome, reparti: 'Reparti', svuota: 'Togliere i presi?', account: 'Account e sincronizzazione', dove: 'Dove l’hai preso?' }[foglio.tipo];
+  const corpo = { prodotto: corpoProdotto, reparti: corpoReparti, svuota: corpoSvuota, account: corpoAccount, dove: corpoDove }[foglio.tipo]();
   $('corpo-foglio').replaceChildren(...corpo.flat().filter(Boolean));
   $('foglio').scrollTop = scorrimento;
 }
@@ -376,7 +473,7 @@ $('cerca').addEventListener('input', () => motore && disegnaSuggerimenti(motore.
 $('apri-reparti').addEventListener('click', () => apriFoglio({ tipo: 'reparti' }));
 $('stato').addEventListener('click', () => apriFoglio({ tipo: 'account', errore: '', conferma: false }));
 $('togli-presi').addEventListener('click', () => {
-  const ids = motore.vista().voci.filter((x) => x.preso && (filtro === 'Tutti' || x.negozio === filtro)).map((x) => x.id);
+  const ids = motore.vista().voci.filter(nelCarrelloVisibile).map((x) => x.id);
   if (ids.length) apriFoglio({ tipo: 'svuota', ids });
 });
 $('chiudi').addEventListener('click', chiudiFoglio);
