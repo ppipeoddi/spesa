@@ -1,7 +1,7 @@
 // Tiene l'app sul telefono per aprirla senza rete.
 // IMPORTANTE: a ogni modifica dei file pubblicati aumenta il numero di VERSIONE.
-const VERSIONE = 'spesa-v3';
-const FILE = ['./', './index.html', './styles.css', './app.js', './motore.js', './backend.js', './catalogo.js', './config.js',
+const VERSIONE = 'spesa-v4';
+const FILE = ['./', './index.html', './styles.css', './app.js', './motore.js', './backend.js', './catalogo.js', './spese.js', './pagina-spese.js', './config.js',
   './manifest.webmanifest', './vendor/supabase-2.120.0.js', './fonts/manrope-latin-wght-normal.woff2',
   './fonts/manrope-latin-ext-wght-normal.woff2', './icons/apple-touch-icon.png', './icons/icona-192.png', './icons/icona-512.png'];
 

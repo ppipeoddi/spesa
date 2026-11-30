@@ -2,6 +2,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { REPARTI, NEGOZI, QUANTITA, CATALOGO, VOLANTINI } from './catalogo.js';
 import { creaMotore } from './motore.js';
 import { creaBackend } from './backend.js';
+import { creaPaginaSpese } from './pagina-spese.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -36,7 +37,7 @@ let utente = null;          // { id, email }
 let canale = null;
 let canaleNucleo = null;
 let filtro = leggi('spesa-filtro') || 'Tutti';
-let pagina = 'lista';       // 'lista' o 'negozi'; all'apertura si parte sempre dalla lista
+let pagina = 'lista';       // 'lista', 'negozi' o 'spese'; all'apertura si parte sempre dalla lista
 let repartoScelto = 'Salumi e formaggi';
 let foglio = null;          // pannello aperto in basso
 
@@ -83,6 +84,7 @@ function esci() {
   if (canale) sb.removeChannel(canale);
   motore = null; utente = null; canale = null; canaleNucleo = null;
   pagina = 'lista';
+  paginaSpese.azzera();
   chiudiFoglio();
 }
 
@@ -103,6 +105,7 @@ function collegaTempoReale(nucleo) {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'prodotti', filter: 'nucleo_id=eq.' + nucleo }, aggiorna)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'negozi', filter: 'nucleo_id=eq.' + nucleo }, aggiorna)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'volantini', filter: 'nucleo_id=eq.' + nucleo }, aggiorna)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'spese', filter: 'nucleo_id=eq.' + nucleo }, aggiorna)
     .subscribe((s) => { if (s === 'SUBSCRIBED') aggiorna(); });
 }
 
@@ -137,14 +140,17 @@ function mostraSchermata() {
   $('cerca').disabled = !pronto;
   $('apri-reparti').disabled = !pronto;
   // ridisegno solo se i dati cambiano: ricreare i pulsanti sotto il dito farebbe perdere il tocco
-  const impronta = JSON.stringify([utente.id, filtro, v.voci, v.prodotti, v.negozi, v.volantini, v.nucleo]);
+  // la data di oggi è nell'impronta: a mezzanotte "questa settimana" può cambiare
+  const impronta = JSON.stringify([utente.id, filtro, v.voci, v.prodotti, v.negozi, v.volantini, v.spese, v.nucleo, new Date().toDateString()]);
   if (impronta !== ultimaImpronta) {
     ultimaImpronta = impronta;
     disegnaFiltri(v);
     disegnaSuggerimenti(v);
     disegnaGruppi(v);
     disegnaNegozi(v);
+    paginaSpese.disegnaPagina($('pagina-spese'), v);
   }
+  disegnaConflitti(v);
   if (foglio && foglio.tipo === 'account') disegnaFoglio();
   if (v.nucleo && v.stato.fase === 'ok') collegaTempoReale(v.nucleo.id);
 }
@@ -257,20 +263,27 @@ function disegnaGruppi(v) {
   $('gruppi').replaceChildren(...gruppi);
   const presi = v.voci.filter(nelCarrelloVisibile);
   $('barra-carrello').hidden = pagina !== 'lista' || !presi.length;
-  $('togli-presi').textContent = `Togli i presi dalla lista · ${presi.length}`;
+  $('concludi').textContent = `Concludi ${tutti || soloAperti ? 'spesa' : filtro} · ${presi.length === 1 ? '1 preso' : presi.length + ' presi'}`;
 }
 
 /* ---------- pagine e supermercati ---------- */
 
 function disegnaTestata() {
-  const negozi = pagina === 'negozi';
-  $('titolo-pagina').textContent = negozi ? 'Negozi' : 'La lista';
-  $('sottotitolo').textContent = negozi ? 'Dove andiamo?'
-    : filtro === 'Tutti' ? 'Tutti i supermercati' : filtro === FILTRO_APERTI ? 'Negozio ancora da decidere' : 'Spesa da ' + filtro;
-  $('pagina-lista').hidden = negozi;
-  $('pagina-negozi').hidden = !negozi;
-  for (const [id, nome] of [['nav-lista', 'lista'], ['nav-negozi', 'negozi']]) {
-    if (pagina === nome) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
+  const sotto = filtro === 'Tutti' ? 'Tutti i supermercati' : filtro === FILTRO_APERTI ? 'Negozio ancora da decidere' : 'Spesa da ' + filtro;
+  const testi = { lista: ['La lista', sotto], negozi: ['Negozi', 'Dove andiamo?'], spese: ['Spese', 'Quanto spendiamo'] };
+  [$('titolo-pagina').textContent, $('sottotitolo').textContent] = testi[pagina];
+  for (const nome of Object.keys(testi)) {
+    $('pagina-' + nome).hidden = pagina !== nome;
+    if (pagina === nome) $('nav-' + nome).setAttribute('aria-current', 'page'); else $('nav-' + nome).removeAttribute('aria-current');
+  }
+}
+
+function disegnaConflitti(v) {
+  const c = v.conflitti[0];
+  $('conflitti').hidden = !c;
+  if (c) {
+    $('conflitti').textContent = v.conflitti.length > 1 ? `${v.conflitti.length} spese da controllare: non sono nei totali`
+      : `Da controllare: ${c.op.riga.negozio} ${paginaSpese.euro(c.op.riga.centesimi)} non è nei totali`;
   }
 }
 
@@ -520,9 +533,17 @@ function corpoProdotto() {
   ];
 }
 
+function frequenti(v) {
+  const spesso = paginaSpese.frequenti(v).filter((p) => QUANTITA[p.tipo]);
+  return spesso.length ? [h('div', { class: 'etichetta' }, 'Comprati spesso'),
+    h('div', { class: 'chips' }, spesso.map((p) => h('button', { class: 'chip', onclick: () => apriProdotto(p) }, '+ ' + p.nome))),
+    h('div', { class: 'etichetta' }, 'Per reparto')] : [];
+}
+
 function corpoReparti() {
   const v = motore.vista();
   return [
+    ...frequenti(v),
     h('div', { class: 'griglia' }, REPARTI.map((r) => chip(r, repartoScelto === r, () => { repartoScelto = r; disegnaFoglio(); }))),
     ...catalogoCompleto(v).filter((p) => p.reparto === repartoScelto)
       .map((p) => h('button', { class: 'suggerimento', onclick: () => apriProdotto(p) }, '+ ' + p.nome)),
@@ -533,13 +554,20 @@ function corpoReparti() {
 function corpoSvuota() {
   const n = foglio.ids.length;
   return [
-    h('p', { class: 'nota' }, `${n === 1 ? 'Il prodotto spuntato sparirà' : `I ${n} prodotti spuntati spariranno`} dalla lista di entrambi. ${n === 1 ? 'Resta salvato' : 'Restano salvati'} nel database, ma in questa versione non c’è ancora lo storico.`),
+    h('p', { class: 'nota' }, `${n === 1 ? 'Il prodotto spuntato sparirà' : `I ${n} prodotti spuntati spariranno`} dalla lista di entrambi. Non viene registrata nessuna spesa e non compariranno nello storico.`),
     principale('Togli dalla lista', () => {
       const adesso = new Date().toISOString();
       if (salvaOps(foglio.ids.map((id) => ({ tipo: 'voce~', voceId: id, patch: { archiviato_il: adesso }, soloSePreso: true })))) chiudiFoglio();
     }),
     secondario('Annulla', chiudiFoglio),
   ];
+}
+
+function nomeModifica(op) {
+  if (op.tipo === 'spesa+') return `spesa ${op.riga.negozio} di ${paginaSpese.euro(op.riga.centesimi)}`;
+  if (op.tipo === 'spesa~') return 'correzione di una spesa';
+  if (op.tipo === 'allega') return 'prodotti da aggiungere a una spesa';
+  return (op.riga && op.riga.nome) || 'modifica';
 }
 
 function corpoAccount() {
@@ -550,7 +578,7 @@ function corpoAccount() {
     v.stato.messaggio && h('p', { class: 'nota' }, 'Dettaglio: ' + v.stato.messaggio),
     v.scartate.length && h('div', { class: 'errore' },
       h('p', {}, `${v.scartate.length} modifiche rifiutate dal server e non salvate:`),
-      v.scartate.map((s) => h('p', {}, `• ${(s.op.riga && s.op.riga.nome) || 'modifica'}: ${s.motivo}`))),
+      v.scartate.map((s) => h('p', {}, `• ${nomeModifica(s.op)}: ${s.motivo}`))),
     v.scartate.length && secondario('Ho letto, cancella gli avvisi', () => motore.svuotaScartate()),
     principale('Sincronizza ora', () => motore.sincronizza()),
     foglio.errore && h('p', { class: 'errore', role: 'alert' }, foglio.errore),
@@ -575,23 +603,33 @@ function corpoAccount() {
 function disegnaFoglio() {
   if (!foglio) return;
   const scorrimento = $('foglio').scrollTop;
-  $('titolo-foglio').textContent = { prodotto: foglio.bozza && foglio.bozza.nome, reparti: 'Reparti', svuota: 'Togliere i presi?', account: 'Account e sincronizzazione', dove: 'Dove l’hai preso?', volantino: 'Volantino · ' + foglio.negozio }[foglio.tipo];
-  const corpo = { prodotto: corpoProdotto, reparti: corpoReparti, svuota: corpoSvuota, account: corpoAccount, dove: corpoDove, volantino: corpoVolantino }[foglio.tipo]();
+  $('titolo-foglio').textContent = paginaSpese.titoli(foglio) || { prodotto: foglio.bozza && foglio.bozza.nome, reparti: 'Reparti', svuota: 'Togliere i presi?', account: 'Account e sincronizzazione', dove: 'Dove l’hai preso?', volantino: 'Volantino · ' + foglio.negozio }[foglio.tipo];
+  const corpo = { prodotto: corpoProdotto, reparti: corpoReparti, svuota: corpoSvuota, account: corpoAccount, dove: corpoDove, volantino: corpoVolantino, ...paginaSpese.corpi }[foglio.tipo]();
   $('corpo-foglio').replaceChildren(...corpo.flat().filter(Boolean));
   $('foglio').scrollTop = scorrimento;
 }
+
+const paginaSpese = creaPaginaSpese({
+  h, chip, principale, secondario, sceltaNegozio, nuovoId, salvaOps, apriFoglio, chiudiFoglio, disegnaFoglio,
+  motore: () => motore, utente: () => utente, foglio: () => foglio,
+  ridisegna: () => { ultimaImpronta = ''; mostraSchermata(); },
+  // dal riepilogo "Concludi": togliere senza registrare resta possibile
+  apriSvuota: () => {
+    const ids = motore.vista().voci.filter(nelCarrelloVisibile).map((x) => x.id);
+    if (ids.length) apriFoglio({ tipo: 'svuota', ids });
+  },
+});
 
 /* ---------- eventi ---------- */
 
 $('cerca').addEventListener('input', () => motore && disegnaSuggerimenti(motore.vista()));
 $('apri-reparti').addEventListener('click', () => apriFoglio({ tipo: 'reparti' }));
 $('stato').addEventListener('click', () => apriFoglio({ tipo: 'account', errore: '', conferma: false }));
-$('togli-presi').addEventListener('click', () => {
-  const ids = motore.vista().voci.filter(nelCarrelloVisibile).map((x) => x.id);
-  if (ids.length) apriFoglio({ tipo: 'svuota', ids });
-});
+$('concludi').addEventListener('click', () => paginaSpese.apriConcludi(filtro === 'Tutti' || filtro === FILTRO_APERTI ? '' : filtro));
+$('conflitti').addEventListener('click', () => { const c = motore.vista().conflitti[0]; if (c) paginaSpese.apriConflitto(c.op.opId); });
 $('nav-lista').addEventListener('click', () => vaiA('lista'));
 $('nav-negozi').addEventListener('click', () => vaiA('negozi'));
+$('nav-spese').addEventListener('click', () => vaiA('spese'));
 $('chiudi').addEventListener('click', chiudiFoglio);
 $('velo').addEventListener('click', (e) => { if (e.target === $('velo')) chiudiFoglio(); });
 $('avviso').addEventListener('click', () => { $('avviso').hidden = true; });

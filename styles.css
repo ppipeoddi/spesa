@@ -93,3 +93,33 @@ nav button[aria-current='page'] { background: #fff; color: #0d4f30; font-weight:
 #pagina-negozi .da-decidere { margin: 0 0 10px; background: #e4f1e9; border-color: #e4f1e9; }
 #corpo-foglio > .bottone { flex: 0 0 auto; }
 #corpo-foglio label input { font-weight: 500; }
+
+#conflitti { display: block; width: calc(100% - 40px); margin: 0 20px 8px; min-height: 48px; border: 2px solid #9a6200; border-radius: 12px; background: #fff4d6; padding: 8px 14px; font-weight: 700; font-size: 13px; }
+.attenzione { margin: 0; border-radius: 12px; background: #fff4d6; padding: 10px 12px; font-size: 13px; font-weight: 600; line-height: 1.45; }
+select { width: 100%; min-width: 0; min-height: 48px; border: 1px solid #cfd8d1; border-radius: 12px; background: #fff; padding: 0 10px; font: 600 16px Manrope, system-ui, sans-serif; color: #17211b; }
+#pagina-spese { padding-top: 4px; }
+#pagina-spese > * { margin-bottom: 12px; }
+#pagina-spese > .principale, #pagina-spese > .secondario { display: block; width: 100%; }
+.segmenti { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; background: #e2e8e3; border-radius: 14px; }
+.segmenti button { min-height: 44px; border: 0; border-radius: 11px; background: transparent; font-weight: 700; font-size: 14px; color: #526057; }
+.segmenti button[aria-pressed='true'] { background: #fff; color: #0d4f30; font-weight: 800; }
+.totalone { background: #0d4f30; color: #fff; border-radius: 20px; padding: 16px 18px; font-size: 13px; font-weight: 600; }
+.totalone .cifra { font-size: 36px; font-weight: 800; margin: 4px 0; overflow-wrap: anywhere; }
+.totalone .media { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.28); }
+.titoletto { font-size: 12px; font-weight: 800; color: #526057; text-transform: uppercase; letter-spacing: .06em; margin: 4px 2px 6px; }
+.voce-barra { display: block; width: 100%; border: 2px solid transparent; border-radius: 12px; background: transparent; text-align: left; padding: 9px 8px; font-size: 14px; font-weight: 600; }
+button.voce-barra[aria-pressed='true'] { border-color: #146c43; background: #e4f1e9; }
+.riga-barra { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; overflow-wrap: anywhere; }
+.riga-barra b { flex-shrink: 0; }
+.barra { display: block; height: 8px; margin-top: 6px; border-radius: 4px; background: #e2e8e3; overflow: hidden; }
+.barra span { display: block; height: 100%; background: #146c43; }
+.filtri-storico { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.voce-spesa { display: block; width: 100%; border: 0; border-bottom: 1px solid #eef1ee; background: transparent; text-align: left; padding: 11px 8px; font-size: 16px; }
+.voce-spesa:last-child, .voce-prodotto:last-child { border-bottom: 0; }
+.elenco { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.segnale { display: inline-block; margin-top: 5px; border-radius: 8px; background: #fff4d6; padding: 3px 8px; font-size: 11px; font-weight: 700; }
+.voce-prodotto { padding: 10px 8px; border-bottom: 1px solid #eef1ee; overflow-wrap: anywhere; }
+#corpo-foglio label input.importo { font-size: 26px; font-weight: 800; min-height: 60px; }
+#corpo-foglio input[type='date'] { -webkit-appearance: none; appearance: none; }
+.confronto { display: flex; flex-direction: column; gap: 2px; border: 1px solid #cfd8d1; border-radius: 14px; padding: 12px 14px; font-size: 13px; overflow-wrap: anywhere; }
+.cifra-media { font-size: 22px; font-weight: 800; }

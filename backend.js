@@ -8,6 +8,22 @@ export function classifica(errore, status) {
   return { esito: 'riprova', motivo: errore.message || 'Errore ' + status, rete: senzaRete(errore, status) };
 }
 
+const PAGINA = 500;   // Supabase restituisce al massimo 1000 righe per richiesta
+
+async function scaricaSpese(sb, daQuando) {
+  // 5 minuti di sovrapposizione: meglio riscaricare qualche riga che perderne una
+  const soglia = daQuando ? new Date(Date.parse(daQuando) - 300000).toISOString() : null;
+  const tutte = [];
+  for (let inizio = 0; ; inizio += PAGINA) {
+    let q = sb.from('spese').select('id,nucleo_id,negozio,data,centesimi,origine,precedente,prodotti,annullata,creato_da,creato_il,aggiornato_il');
+    if (soglia) q = q.gte('aggiornato_il', soglia);
+    const r = await q.order('id').range(inizio, inizio + PAGINA - 1);   // ordine fisso: le pagine non saltano righe
+    if (r.error) return r;
+    tutte.push(...r.data);
+    if (r.data.length < PAGINA) return { data: tutte, error: null };
+  }
+}
+
 export function creaBackend(sb, utente) {
   return {
     // 'si' = si può sincronizzare · 'rete' = non riesco a rinnovare l'accesso · 'no' = serve rifare l'accesso
@@ -26,6 +42,23 @@ export function creaBackend(sb, utente) {
         const { error, status } = await sb.from(tabella).upsert(op.riga, { onConflict: 'id', ignoreDuplicates: true });
         return error ? classifica(error, status) : { esito: 'ok' };
       }
+      if (op.tipo === 'spesa+' || op.tipo === 'allega') {
+        // funzione nel database: spesa e voci si salvano insieme oppure per niente
+        const r = op.riga;
+        const { data, error, status } = op.tipo === 'allega'
+          ? await sb.rpc('aggiungi_a_spesa', { p_spesa: op.spesaId, p_voci: op.voci })
+          : await sb.rpc('registra_spesa', {
+            p_id: r.id, p_negozio: r.negozio, p_data: r.data, p_centesimi: r.centesimi,
+            p_origine: r.origine, p_precedente: r.precedente, p_voci: op.voci,
+          });
+        if (error) return classifica(error, status);
+        return { esito: data.esito, spesa: data.spesa };
+      }
+      if (op.tipo === 'spesa~') {
+        const { data, error, status } = await sb.from('spese').update(op.patch).eq('id', op.spesaId).select();
+        if (error) return classifica(error, status);
+        return data.length ? { esito: 'ok', riga: data[0] } : { esito: 'scarta', motivo: 'Spesa non trovata sul server' };
+      }
       if (op.tipo === 'volantino=') {
         // una sola riga per supermercato: l'ultima modifica arrivata vince
         const { error, status } = await sb.from('volantini').upsert(op.riga, { onConflict: 'nucleo_id,negozio' });
@@ -41,13 +74,14 @@ export function creaBackend(sb, utente) {
       return { esito: 'scarta', motivo: 'Voce non trovata sul server' };
     },
 
-    async scarica() {
+    async scarica(speseDa) {
       const risposte = await Promise.all([
         sb.from('membri').select('user_id,nucleo_id,nome'),
         sb.from('voci_lista').select('*').eq('rimosso', false).is('archiviato_il', null).order('creato_il'),
         sb.from('prodotti').select('id,nucleo_id,nome,reparto,tipo'),
         sb.from('negozi').select('id,nucleo_id,nome,rimosso').eq('rimosso', false).order('creato_il'),
         sb.from('volantini').select('nucleo_id,negozio,url'),
+        scaricaSpese(sb, speseDa),
       ]);
       for (const r of risposte) {
         if (r.error) {
@@ -56,7 +90,7 @@ export function creaBackend(sb, utente) {
           throw e;
         }
       }
-      const [membri, voci, prodotti, negozi, volantini] = risposte.map((r) => r.data);
+      const [membri, voci, prodotti, negozi, volantini, spese] = risposte.map((r) => r.data);
       const mio = membri.find((m) => m.user_id === utente);
       return {
         nucleo: mio ? { id: mio.nucleo_id, membri: Object.fromEntries(membri.map((m) => [m.user_id, m.nome])) } : null,
@@ -64,6 +98,7 @@ export function creaBackend(sb, utente) {
         prodotti,
         negozi,
         volantini,
+        spese,
       };
     },
   };
