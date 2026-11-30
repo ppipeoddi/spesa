@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'">
+<title>Spesa</title>
+<meta name="theme-color" content="#f3f5f1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Spesa">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="vista-config" class="pagina" hidden>
+  <h1>Manca la configurazione</h1>
+  <p id="testo-config"></p>
+</main>
+
+<main id="vista-login" class="pagina" hidden>
+  <h1>Spesa</h1>
+  <p>La vostra lista, su entrambi i telefoni.</p>
+  <form id="modulo-login">
+    <label>Email<input id="email" type="email" name="email" autocomplete="username" autocapitalize="off" required></label>
+    <label>Password<input id="password" type="password" name="password" autocomplete="current-password" required></label>
+    <p id="errore-login" class="errore" role="alert"></p>
+    <button id="entra" class="principale">Entra</button>
+  </form>
+</main>
+
+<main id="vista-nucleo" class="pagina" hidden>
+  <h1>Account non collegato</h1>
+  <p>L’accesso funziona, ma questo utente non è in nessun nucleo. Esegui lo script 02_nucleo.sql su Supabase, poi tocca Riprova.</p>
+  <button id="nucleo-riprova" class="principale">Riprova</button>
+  <button id="nucleo-esci" class="secondario">Esci</button>
+</main>
+
+<div id="vista-lista" hidden>
+  <header>
+    <div><div id="sottotitolo"></div><h1>La lista</h1></div>
+    <button id="stato" aria-live="polite"></button>
+  </header>
+  <div class="contenuto">
+    <div class="ricerca">
+      <input id="cerca" aria-label="Aggiungi un prodotto" placeholder="Aggiungi un prodotto…" autocomplete="off" maxlength="80" enterkeyhint="search">
+      <button id="apri-reparti">Reparti</button>
+    </div>
+    <div id="filtri" role="group" aria-label="Filtra per supermercato"></div>
+    <div id="suggerimenti"></div>
+    <div id="gruppi"></div>
+  </div>
+  <footer>
+    <button id="avviso" hidden></button>
+    <div id="barra-carrello" hidden><button id="togli-presi" class="principale"></button></div>
+  </footer>
+</div>
+
+<div id="velo" hidden>
+  <div id="foglio" role="dialog" aria-modal="true" aria-labelledby="titolo-foglio">
+    <div class="testata-foglio"><h2 id="titolo-foglio"></h2><button id="chiudi" aria-label="Chiudi">✕</button></div>
+    <div id="corpo-foglio"></div>
+  </div>
+</div>
+
+<script src="vendor/supabase-2.120.0.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
